@@ -8,5 +8,6 @@ let package = Package(
         .target(name: "EONKit"),
         .executableTarget(name: "EONControl", dependencies: ["EONKit"]),
         .testTarget(name: "EONKitTests", dependencies: ["EONKit"]),
+        .testTarget(name: "EONControlTests", dependencies: ["EONControl", "EONKit"]),
     ]
 )

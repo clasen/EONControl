@@ -44,8 +44,9 @@ public extension SoundSettings {
     /// The crossover whose EQ the bass and EQ 1 bands currently match: `0` for factory bands, `nil` for custom.
     var subwooferCrossover: Double? {
         ([0] + Preset.subwooferCrossovers).first { cut in
-            let bands = Self.subwooferBands(crossover: cut == 0 ? nil : cut)
-            return self[.bass] == bands.bass && self[.ueq1] == bands.ueq1
+            var shaped = self
+            shaped.setSubwoofer(crossover: cut == 0 ? nil : cut)
+            return matches(shaped)
         }
     }
 

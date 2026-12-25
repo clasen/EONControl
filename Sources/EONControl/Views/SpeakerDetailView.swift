@@ -109,9 +109,9 @@ struct SpeakerDetailView: View {
             HStack(spacing: 8) {
                 CapsLabel("Equalizer")
                 Spacer()
-                PillToggle(title: "EQ+", isOn: sound.eqPlus) { model.update { $0.sound.eqPlus.toggle() } }
-                PillToggle(title: "Tone", isOn: sound.tone) { model.update { $0.sound.tone.toggle() } }
-                PillToggle(title: "User EQ", isOn: sound.userEQ) { model.update { $0.sound.userEQ.toggle() } }
+                PillToggle(title: "EQ+", isOn: sound.eqPlus) { model.update { $0.sound.eqPlus = !sound.eqPlus } }
+                PillToggle(title: "Tone", isOn: sound.tone) { model.update { $0.sound.tone = !sound.tone } }
+                PillToggle(title: "User EQ", isOn: sound.userEQ) { model.update { $0.sound.userEQ = !sound.userEQ } }
                 Button("Flat") {
                     model.update { s in for b in Band.allCases { s.sound[b].gain = 0 } }
                 }
@@ -139,26 +139,27 @@ struct SpeakerDetailView: View {
                 Spacer()
                 Text(b.isParametric ? "Bell" : "Shelf").font(.system(size: 12)).foregroundStyle(Theme.inkTertiary)
             }
-            HStack {
+            HStack(spacing: 0) {
                 StepButton(symbol: "minus", label: "\(b.title) gain down") { setGain(b, eq.gain - 0.5) }
                 Spacer()
-                Text(eq.gain.dbText).font(.system(size: 17, weight: .semibold)).monospacedDigit()
+                Text(eq.gain.dbText).font(.system(size: 17, weight: .semibold)).monospacedDigit().fixedSize()
                 Spacer()
                 StepButton(symbol: "plus", label: "\(b.title) gain up") { setGain(b, eq.gain + 0.5) }
             }
             .onScrollStep { steps in stepGain(b, steps) }
-            HStack {
-                Text(eq.frequency.hzText).foregroundStyle(Theme.inkMuted)
+            HStack(spacing: 0) {
+                Text(eq.frequency.hzText).foregroundStyle(Theme.inkMuted).lineLimit(1).minimumScaleFactor(0.6)
                     .onScrollStep { steps in stepFrequency(b, steps) }
-                Spacer()
+                Spacer(minLength: 4)
                 if b.isParametric {
-                    HStack {
+                    HStack(spacing: 4) {
                         Button { setQ(b, eq.q - 0.25) } label: { Image(systemName: "chevron.left") }
-                            .buttonStyle(.plain).accessibilityLabel("\(b.title) narrower")
+                            .buttonStyle(.plain).accessibilityLabel("\(b.title) wider")
                         Text(String(format: "Q %.2f", eq.q)).foregroundStyle(Theme.inkTertiary)
                         Button { setQ(b, eq.q + 0.25) } label: { Image(systemName: "chevron.right") }
-                            .buttonStyle(.plain).accessibilityLabel("\(b.title) wider Q")
+                            .buttonStyle(.plain).accessibilityLabel("\(b.title) narrower")
                     }
+                    .fixedSize()
                     .onScrollStep { steps in stepQ(b, steps) }
                 }
             }

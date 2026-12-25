@@ -18,7 +18,7 @@ struct ContentView: View {
         }
         .foregroundStyle(Theme.ink)
         .font(.system(size: 13))
-        .frame(minWidth: 980, minHeight: 760)
+        .frame(minWidth: 1040, minHeight: 760)
         .sheet(isPresented: $addingSpeaker) { AddSpeakerView() }
         .alert("Save preset", isPresented: $savingPreset) {
             TextField("Name", text: $presetName)
@@ -28,6 +28,15 @@ struct ContentView: View {
                 presetName = ""
             }
             Button("Cancel", role: .cancel) { presetName = "" }
+        }
+        .alert("Your presets could not be read", isPresented: Binding(
+            get: { model.damagedPresetsFile != nil },
+            set: { if !$0 { model.damagedPresetsFile = nil } }
+        ), presenting: model.damagedPresetsFile) { file in
+            Button("Show File") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            Button("OK", role: .cancel) {}
+        } message: { file in
+            Text("The file is damaged. It was kept as \(file.lastPathComponent).")
         }
     }
 
@@ -84,14 +93,16 @@ struct ContentView: View {
             }
 
             Spacer()
-            HStack(spacing: 6) {
-                Image(systemName: model.isInSync ? "checkmark" : "arrow.triangle.2.circlepath")
-                    .foregroundStyle(model.isInSync ? Theme.play : Theme.inkMuted)
-                Text(model.isInSync ? "Confirmed by the speakers" : "Syncing…")
+            if !model.speakers.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: model.isInSync ? "checkmark" : "arrow.triangle.2.circlepath")
+                        .foregroundStyle(model.isInSync ? Theme.play : Theme.inkMuted)
+                    Text(model.isInSync ? "Confirmed by the speakers" : "Syncing…")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.inkMuted)
+                .padding(.horizontal, 8)
             }
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.inkMuted)
-            .padding(.horizontal, 8)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 20)

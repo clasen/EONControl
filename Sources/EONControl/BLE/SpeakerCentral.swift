@@ -121,7 +121,9 @@ extension SpeakerCentral: @MainActor CBCentralManagerDelegate {
         }
         Self.log.info("Connected \(speaker.name, privacy: .public)")
         speaker.lastError = nil
-        links[peripheral.identifier] = SpeakerLink(peripheral: peripheral, speaker: speaker)
+        links[peripheral.identifier] = SpeakerLink(peripheral: peripheral, speaker: speaker) { [weak central] in
+            central?.cancelPeripheralConnection(peripheral)
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {

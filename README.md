@@ -62,6 +62,7 @@ After that the app remembers the speaker and reconnects automatically whenever i
 | `Sources/EONKit` | Protocol encoding, speaker state, presets and EQ response math, with no UI dependencies |
 | `Sources/EONControl` | SwiftUI app: Bluetooth connection, model and views |
 | `Tests/EONKitTests` | Protocol and EQ tests, checked against frames captured from real speakers |
+| `Tests/EONControlTests` | Command queue, EQ graph and presets file tests, against a simulated speaker |
 | `scripts/build-app.sh` | Builds the `.app` bundle |
 | `scripts/release.sh` | Signs with Developer ID, notarizes, staples and zips the app for a release |
 

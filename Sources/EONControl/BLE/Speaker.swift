@@ -19,7 +19,7 @@ final class Speaker: Identifiable {
     var lastError: String?
     private(set) var pendingCommands = 0
 
-    @ObservationIgnored private var link: SpeakerLink?
+    @ObservationIgnored private var queue: CommandQueue?
 
     init(id: UUID, name: String) {
         self.id = id
@@ -36,19 +36,20 @@ final class Speaker: Identifiable {
         guard next != old else { return }
         state = next
         for (command, payload) in next.changes(from: old) {
-            link?.enqueue(.write(command, payload))
+            queue?.enqueue(.write(command, payload))
         }
     }
 
-    func attach(_ link: SpeakerLink) {
-        self.link = link
+    func attach(_ queue: CommandQueue) {
+        self.queue = queue
         phase = .syncing
         state = nil
     }
 
     func detach() {
-        link = nil
+        queue = nil
         phase = .waiting
+        state = nil
         pendingCommands = 0
     }
 
@@ -60,88 +61,48 @@ final class Speaker: Identifiable {
     func linkDidChangeQueue(count: Int) {
         pendingCommands = count
     }
-
-    func linkDidReceive(_ notification: StateNotification) {
-        state?.apply(response: notification.value, for: notification.command)
-    }
 }
 
-/// Drives one connected peripheral: discovers the control service, reads the full state, then sends
-/// queued commands one at a time, each waiting for the write response.
+/// Connects one peripheral's control service to its command queue.
 @MainActor
 final class SpeakerLink: NSObject {
-    enum Operation: Equatable {
-        case write(Command, [UInt8])
-        case read(Command)
-    }
-
     private static let log = Logger(subsystem: "app.eoncontrol", category: "link")
 
-    let peripheral: CBPeripheral
+    private let peripheral: CBPeripheral
+    private let cancelConnection: () -> Void
     private weak var speaker: Speaker?
-    private var encoder = PacketEncoder()
+    private var queue: CommandQueue?
     private var writeChar: CBCharacteristic?
     private var responseChar: CBCharacteristic?
-    private var queue: [Operation] = []
-    private var inFlight: Operation?
-    private var syncState: SpeakerState?
 
-    init(peripheral: CBPeripheral, speaker: Speaker) {
+    init(peripheral: CBPeripheral, speaker: Speaker, cancelConnection: @escaping () -> Void) {
         self.peripheral = peripheral
         self.speaker = speaker
+        self.cancelConnection = cancelConnection
         super.init()
+        queue = CommandQueue(port: self, speaker: speaker)
         peripheral.delegate = self
-        speaker.attach(self)
         peripheral.discoverServices([CBUUID(string: GATT.service)])
-    }
-
-    func enqueue(_ op: Operation) {
-        if case .write(let command, _) = op,
-           let index = queue.firstIndex(where: { if case .write(command, _) = $0 { true } else { false } }) {
-            queue[index] = op
-        } else {
-            queue.append(op)
-        }
-        reportQueue()
-        pump()
-    }
-
-    private func pump() {
-        guard inFlight == nil, !queue.isEmpty, let writeChar else { return }
-        let op = queue.removeFirst()
-        inFlight = op
-        let packet = switch op {
-        case .write(let command, let payload): encoder.packet(command, payload)
-        case .read(let command): encoder.readRequest(command)
-        }
-        peripheral.writeValue(packet, for: writeChar, type: .withResponse)
-    }
-
-    private func finish() {
-        inFlight = nil
-        reportQueue()
-        if syncState != nil, queue.isEmpty, let synced = syncState {
-            syncState = nil
-            speaker?.linkDidFinishSync(synced)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + AppConfig.BLE.commandSpacingSeconds) { [weak self] in
-            self?.pump()
-        }
-    }
-
-    private func reportQueue() {
-        speaker?.linkDidChangeQueue(count: queue.count + (inFlight == nil ? 0 : 1))
-    }
-
-    private func startSync() {
-        syncState = SpeakerState(volume: 0, locate: false, sound: .factory)
-        for command in Command.syncReadOrder { enqueue(.read(command)) }
     }
 
     private func fail(_ message: String) {
         Self.log.error("\(self.peripheral.identifier, privacy: .public): \(message, privacy: .public)")
         speaker?.lastError = message
     }
+}
+
+extension SpeakerLink: SpeakerPort {
+    func send(_ packet: Data) {
+        guard let writeChar else { preconditionFailure("Command sent before the characteristics were found") }
+        peripheral.writeValue(packet, for: writeChar, type: .withResponse)
+    }
+
+    func readResponse() {
+        guard let responseChar else { preconditionFailure("Read without response characteristic") }
+        peripheral.readValue(for: responseChar)
+    }
+
+    func disconnect() { cancelConnection() }
 }
 
 extension SpeakerLink: @MainActor CBPeripheralDelegate {
@@ -167,39 +128,21 @@ extension SpeakerLink: @MainActor CBPeripheralDelegate {
             fail("Control characteristics not found")
             return
         }
-        startSync()
+        queue?.startSync()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard let op = inFlight else { return }
-        if let error {
-            fail("Write failed: \(error.localizedDescription)")
-            finish()
-            return
-        }
-        switch op {
-        case .write:
-            finish()
-        case .read:
-            guard let responseChar else { preconditionFailure("Read without response characteristic") }
-            peripheral.readValue(for: responseChar)
-        }
+        queue?.didWrite(error: error)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard let value = characteristic.value else { return }
-        if characteristic.uuid == CBUUID(string: GATT.notify) {
-            if let note = StateNotification(value) { speaker?.linkDidReceive(note) }
-            return
+        switch characteristic.uuid {
+        case CBUUID(string: GATT.notify):
+            if let note = characteristic.value.flatMap(StateNotification.init) { queue?.didNotify(note) }
+        case CBUUID(string: GATT.response):
+            queue?.didRead(characteristic.value, error: error)
+        default:
+            break
         }
-        guard characteristic.uuid == CBUUID(string: GATT.response), case .read(let command) = inFlight else { return }
-        if let error {
-            fail("Read failed: \(error.localizedDescription)")
-        } else if syncState != nil {
-            syncState?.apply(response: value, for: command)
-        } else {
-            speaker?.state?.apply(response: value, for: command)
-        }
-        finish()
     }
 }

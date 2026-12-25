@@ -61,6 +61,17 @@ struct ResponseTests {
         #expect(payloads[.ueq1Frequency] == [0x00, 0x00, 0x19, 0x00, 0x00])
         #expect(payloads[.ueq1Q] == [0x00, 0x00, 0x00, 0x04, 0x00])
     }
+
+    /// The speaker answers with truncated fixed-point values, so 0.9 comes back as 0.89999999.
+    @Test(arguments: Preset.builtIn)
+    func builtInPresetsAreRecognizedAfterReadingThemBack(preset: Preset) {
+        var state = SpeakerState(volume: 0, locate: false, sound: .factory)
+        for (command, payload) in SpeakerState(volume: 0, locate: false, sound: preset.sound).payloads() {
+            state.apply(response: Data(payload), for: command)
+        }
+        #expect(state.sound.matches(preset.sound))
+        #expect(state.sound.subwooferCrossover == preset.sound.subwooferCrossover)
+    }
 }
 
 @Suite("Change detection")

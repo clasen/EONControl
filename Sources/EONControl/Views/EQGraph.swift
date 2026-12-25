@@ -7,6 +7,7 @@ struct EQGraph: View {
     @Binding var selected: Band
     var subwooferCrossover: Double?
     let onChange: (Band, EQBand) -> Void
+    @State private var dragStart: EQBand?
 
     private static let displayRange = 12.0
     private static let space = "eqGraph"
@@ -54,15 +55,25 @@ struct EQGraph: View {
             .position(x: x(eq.frequency, size.width), y: y(eq.gain, size.height))
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                 .onChanged { drag in
+                    let start = dragStart ?? eq
+                    dragStart = start
                     selected = band
-                    var next = eq
-                    next.gain = clamp(gainAt(drag.location.y, size.height), EQBand.gainRange, step: 0.25)
-                    if band.isParametric {
-                        next.frequency = clamp(frequencyAt(drag.location.x, size.width), EQBand.frequencyRange, step: 1)
-                    }
-                    onChange(band, next)
-                })
+                    let next = drag.translation == .zero ? start : moved(band, from: start, by: drag.translation, in: size)
+                    if next != eq { onChange(band, next) }
+                }
+                .onEnded { _ in dragStart = nil })
             .accessibilityLabel("\(band.title), \(eq.frequency.hzText), \(eq.gain.dbText) dB")
+    }
+
+    /// The handle follows the pointer from where it was grabbed, so a plain click changes nothing.
+    func moved(_ band: Band, from start: EQBand, by offset: CGSize, in size: CGSize) -> EQBand {
+        var next = start
+        next.gain = clamp(gainAt(y(start.gain, size.height) + offset.height, size.height), EQBand.gainRange, step: 0.25)
+        if band.isParametric {
+            next.frequency = clamp(frequencyAt(x(start.frequency, size.width) + offset.width, size.width),
+                                   EQBand.frequencyRange, step: 1)
+        }
+        return next
     }
 
     private func draw(_ ctx: GraphicsContext, _ size: CGSize) {

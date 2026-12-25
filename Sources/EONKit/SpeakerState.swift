@@ -103,6 +103,37 @@ public struct SoundSettings: Codable, Equatable, Sendable {
         }
         set { bands[band] = newValue }
     }
+
+    /// Whether both settings are the same to the speaker, which stores truncated fixed-point values:
+    /// a Q of 0.9 reads back as 0.89999999.
+    public func matches(_ other: SoundSettings) -> Bool {
+        payloads().elementsEqual(other.payloads(), by: ==)
+    }
+
+    func payloads() -> [(Command, [UInt8])] {
+        var out: [(Command, [UInt8])] = [
+            (.polarity, [polarity ? 1 : 0, 0]),
+            (.mode, [UInt8(mode.rawValue), 0]),
+            (.delay, delayPayload()),
+        ]
+        for band in Band.allCases { out += payloads(for: band) }
+        out.append((.switches, [eqPlus, tone, userEQ, dynamics].map { $0 ? 1 : 0 } + [0]))
+        return out
+    }
+
+    func payloads(for band: Band) -> [(Command, [UInt8])] {
+        let b = self[band]
+        var out: [(Command, [UInt8])] = []
+        if let cmd = band.frequencyCommand { out.append((cmd, Fixed.encode(b.frequency, fractionBits: Fixed.frequencyBits))) }
+        if let cmd = band.qCommand { out.append((cmd, Fixed.encode(b.q, fractionBits: Fixed.qBits))) }
+        out.append((band.gainCommand, Fixed.encode(b.gain, fractionBits: Fixed.gainBits)))
+        return out
+    }
+
+    private func delayPayload() -> [UInt8] {
+        let samples = UInt16(truncatingIfNeeded: Int((delayMs * 48).rounded(.towardZero)))
+        return [UInt8(samples & 0xFF), UInt8(samples >> 8), 0, 0]
+    }
 }
 
 public struct SpeakerState: Equatable, Sendable {
@@ -120,32 +151,13 @@ public struct SpeakerState: Equatable, Sendable {
 
     /// The payload each command would carry for this state, in send order.
     public func payloads() -> [(Command, [UInt8])] {
-        var out: [(Command, [UInt8])] = [
-            (.polarity, [sound.polarity ? 1 : 0, 0]),
-            (.mode, [UInt8(sound.mode.rawValue), 0]),
-            (.delay, delayPayload()),
-        ]
-        for band in Band.allCases {
-            let b = sound[band]
-            if let cmd = band.frequencyCommand { out.append((cmd, Fixed.encode(b.frequency, fractionBits: Fixed.frequencyBits))) }
-            if let cmd = band.qCommand { out.append((cmd, Fixed.encode(b.q, fractionBits: Fixed.qBits))) }
-            out.append((band.gainCommand, Fixed.encode(b.gain, fractionBits: Fixed.gainBits)))
-        }
-        out.append((.switches, [sound.eqPlus, sound.tone, sound.userEQ, sound.dynamics].map { $0 ? 1 : 0 } + [0]))
-        out.append((.volume, [UInt8(volume), 0]))
-        out.append((.locate, [0, locate ? 1 : 0]))
-        return out
+        sound.payloads() + [(.volume, [UInt8(volume), 0]), (.locate, [0, locate ? 1 : 0])]
     }
 
     /// Commands whose payload differs from `old`, in send order.
     public func changes(from old: SpeakerState) -> [(Command, [UInt8])] {
         let previous = Dictionary(uniqueKeysWithValues: old.payloads().map { ($0.0, $0.1) })
         return payloads().filter { previous[$0.0] != $0.1 }
-    }
-
-    private func delayPayload() -> [UInt8] {
-        let samples = UInt16(truncatingIfNeeded: Int((sound.delayMs * 48).rounded(.towardZero)))
-        return [UInt8(samples & 0xFF), UInt8(samples >> 8), 0, 0]
     }
 
     /// Applies the speaker's answer to a read request.

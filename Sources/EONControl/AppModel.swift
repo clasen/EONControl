@@ -12,10 +12,12 @@ final class AppModel {
         didSet { UserDefaults.standard.set(linked, forKey: AppConfig.Storage.linkedKey) }
     }
     private(set) var userPresets: [Preset] = []
+    /// Where an unreadable presets file was set aside on launch, until the user is told.
+    var damagedPresetsFile: URL?
 
     init() {
         linked = UserDefaults.standard.object(forKey: AppConfig.Storage.linkedKey) as? Bool ?? true
-        userPresets = Self.loadPresets()
+        (userPresets, damagedPresetsFile) = Self.loadPresets(from: Self.presetsURL)
     }
 
     var speakers: [Speaker] { central.speakers }
@@ -51,7 +53,7 @@ final class AppModel {
 
     func activePreset(for speaker: Speaker?) -> Preset? {
         guard let sound = speaker?.state?.sound else { return nil }
-        return presets.first { $0.sound == sound }
+        return presets.first { $0.sound.matches(sound) }
     }
 
     func savePreset(named name: String) {
@@ -70,13 +72,18 @@ final class AppModel {
         return dir.appending(path: AppConfig.Storage.presetsFile)
     }
 
-    private static func loadPresets() -> [Preset] {
-        guard let data = try? Data(contentsOf: presetsURL) else { return [] }
+    /// An unreadable file is renamed, so saving a new preset does not overwrite it.
+    static func loadPresets(from url: URL) -> (presets: [Preset], damagedFile: URL?) {
+        guard let data = try? Data(contentsOf: url) else { return ([], nil) }
+        if let presets = try? JSONDecoder().decode([Preset].self, from: data) { return (presets, nil) }
+        let damaged = url.deletingLastPathComponent()
+            .appending(path: "presets-damaged-\(Int(Date.now.timeIntervalSince1970)).json")
         do {
-            return try JSONDecoder().decode([Preset].self, from: data)
+            try FileManager.default.moveItem(at: url, to: damaged)
         } catch {
-            preconditionFailure("Corrupt presets file at \(presetsURL.path): \(error)")
+            preconditionFailure("Could not set aside the damaged presets file at \(url.path): \(error)")
         }
+        return ([], damaged)
     }
 
     private func storePresets() {

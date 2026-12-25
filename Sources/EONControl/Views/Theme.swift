@@ -123,8 +123,8 @@ struct PillToggle: View {
 
 extension Double {
     var dbText: String {
-        let sign = self > 0.005 ? "+" : self < -0.005 ? "−" : ""
-        return sign + String(format: "%.1f", abs(self))
+        let digits = String(format: "%.1f", abs(self))
+        return (digits == "0.0" ? "" : self > 0 ? "+" : "−") + digits
     }
 
     var hzText: String {
